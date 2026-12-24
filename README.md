@@ -41,6 +41,24 @@ n8n is used to automate the demonstration data workflow. The project’s main fo
 - Python for data generation and validation
 - Excel for reviewing sample records
 
+## Planned workflow
+
+This project uses synthetic ServiceNow-style ticket emails to demonstrate a
+repeatable classification and reporting process.
+
+1. A synthetic new-ticket email is received by an n8n workflow.
+2. n8n extracts the ticket number, received date, subject, description, submitted
+   type, and catalogue item.
+3. n8n appends the ticket details to an Excel table.
+4. AI reviews the available ticket information and suggests whether the ticket
+   appears to be an Incident, Service Request, Security ticket, or Unclear.
+5. n8n saves the AI suggestion, explanation, and review status to the Excel table.
+6. Power BI reads the table and reports monthly ticket volumes and AI-suggested
+   misclassification patterns.
+
+AI results are suggestions based on the supplied synthetic data. They are not
+confirmed classifications or evidence of why real users selected a service.
+
 ## Data and privacy
 
 All records in this repository are synthetic. They do not represent real users, tickets, security events, or organizational results. Do not add real ticket exports, email notifications, employee details, or confidential information.

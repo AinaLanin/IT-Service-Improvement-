@@ -1,90 +1,110 @@
 # Synthetic ticket email data dictionary
 
-This file defines the fields used by the project’s synthetic email-to-reporting workflow.
+This project uses fictional ServiceNow-style email notifications to demonstrate
+an n8n workflow that stores ticket information in Excel, requests an AI
+classification suggestion, and supplies the results to Power BI.
 
-Synthetic ticket notification emails are processed by n8n. The workflow extracts available ticket details, appends them to an Excel table, obtains an AI classification suggestion, and writes the suggestion back to the table for Power BI reporting.
+The email itself does not necessarily include department, submission channel,
+or structured ticket fields. The workflow should use only information present
+in the subject and body.
 
-All records and email content are fictional. AI classifications are suggestions based on the available information, not confirmed ticket types or evidence of user intent.
+## Synthetic notification input
 
-## Excel table fields
+The input CSV is `tickets.csv`. It represents notification emails, not a
+one-row-per-ticket master list.
 
 | Field | Description | Example |
 |---|---|---|
-| `TicketNumber` | Synthetic ticket identifier from the notification. The prefix is not used as proof of ticket type. | `INC100001` |
-| `ReceivedAt` | Date and time the notification email was received. | `2026-01-05 09:30:00` |
-| `EmailSubject` | Subject line of the synthetic notification email. | `New ticket: INC100001` |
-| `EmailBody` | Synthetic email content containing the ticket details available for review. | `User cannot sign in to their computer.` |
-| `SubmittedType` | Ticket type stated in the email or source data, when available. | `Service Request` |
-| `CatalogueItem` | Catalogue item stated in the email or source data, when available. | `Other Services` |
-| `Department` | Requester department, when included in the synthetic notification. | `Finance` |
-| `Channel` | Submission channel, when included in the synthetic notification. | `Service Portal` |
-| `AISuggestedType` | AI’s suggested classification based on available ticket information. | `Incident` |
-| `AIReason` | Brief explanation of the AI suggestion, based only on available content. | `The description reports an existing service is unavailable.` |
-| `AIConfidence` | AI confidence value, if provided by the selected AI service. Leave blank if unavailable. | `0.86` |
-| `AIReviewStatus` | Processing or review state of the AI result. | `Needs Review` |
-| `ProcessedAt` | Date and time n8n completed AI classification. | `2026-01-05 09:31:12` |
-| `ProcessingStatus` | Whether the notification was processed successfully. | `Success` |
-| `ProcessingError` | Error details if extraction or classification failed. Blank when successful. | |
-| `SourceMessageID` | Synthetic unique email identifier used to detect duplicate notifications. | `MSG-000001` |
+| `SourceMessageID` | Synthetic email identifier used to distinguish notification messages. | `<AAMkSyntheticMessage001>` |
+| `ReceivedAt` | Date and time the notification was received. | `2026-01-05 09:30:00` |
+| `EmailSubject` | Notification subject, including ticket number, catalogue or description, and action where present. | `RITM100001: Request Other Services: Access to HR system is assigned to you` |
+| `EmailBody` | Notification body containing the available ticket description or update text. | `Please provide access to the HR system for a new team member.` |
 
-## Allowed AI suggested types
+Subjects may indicate assignment to a group, assignment to an individual, or
+that an existing ticket was updated. Examples include:
 
-Use these values for `AISuggestedType`:
+- `RITM100001: Request Other Services: Access to HR system is assigned to you`
+- `INC100002: Request Other Services: Finance application unavailable is updated`
+- `INC100006: Outlook crashes when opening an attachment is assigned to your group`
+
+## Values extracted by n8n
+
+The workflow should derive these values from the subject and body. They do not
+need to be present as input CSV columns.
+
+| Derived field | Description |
+|---|---|
+| `TicketNumber` | Ticket identifier extracted from the subject or body, such as `INC100006` or `RITM100001`. |
+| `CatalogueText` | Catalogue name or request label in the subject, when present. |
+| `ShortDescription` | Brief ticket description in the subject, when it can be separated from the notification action. |
+| `NotificationAction` | Assignment-to-group, assignment-to-user, update, or unknown. |
+| `AISuggestedType` | AI suggestion: Incident, Service Request, Security, or Unclear. |
+| `AIReason` | Brief explanation based only on the available email content. |
+| `AIReviewStatus` | Suggested, Needs Review, Unclear, or Error. |
+| `FirstReceivedAt` | Received time of the first notification seen for the ticket. |
+| `LastReceivedAt` | Received time of the latest notification seen for the ticket. |
+| `NotificationCount` | Number of distinct notification messages seen for the ticket. |
+| `ProcessingStatus` | Success, Updated Existing Ticket, Duplicate Message, Extraction Error, or AI Error. |
+
+## Deduplication and updates
+
+`SourceMessageID` identifies an email message. `TicketNumber` identifies a ticket.
+They serve different purposes.
+
+For each incoming email, n8n should:
+
+1. Check whether `SourceMessageID` has already been processed. If so, mark or
+   skip it as a duplicate message.
+2. Extract `TicketNumber` from the subject or body.
+3. Check whether that `TicketNumber` already exists in the Excel ticket table.
+4. If the ticket is new, add one ticket row.
+5. If the ticket already exists, update the existing ticket row with the latest
+   notification details. Do not add a second ticket row for the same ticket.
+6. Preserve the notification count and first/last received times if the
+   workflow design supports them.
+
+The repeated `INC100002` notification in the sample input demonstrates an update
+to an existing ticket. It should not increase the unique ticket count.
+
+## AI classification
+
+Allowed `AISuggestedType` values:
 
 - `Incident`
 - `Service Request`
 - `Security`
 - `Unclear`
 
-Use `Unclear` when the email does not provide enough information for a useful suggestion. The AI must not treat a security concern as a confirmed security incident.
+The AI should use the available catalogue text and ticket description. It should
+not use the `INC` or `RITM` prefix as proof of correct classification. Security
+concerns should be routed as a possible Security report when appropriate, but
+the AI must not claim that a security incident is confirmed.
 
-## AI review status
+A possible misclassification flag can be raised when:
 
-Use these values for `AIReviewStatus`:
+- the available catalogue text indicates `Request Other Services`;
+- the AI suggestion is not `Unclear`; and
+- the suggestion differs from the type implied by the ticket identifier or
+  other available type information, if such information is present.
 
-- `Suggested` — a classification suggestion was generated.
-- `Needs Review` — the result should be checked by a person.
-- `Unclear` — available information was insufficient.
-- `Error` — AI classification did not complete successfully.
+Treat this as an AI-flagged item for review, not a confirmed error. If the
+notification does not state the submitted ticket type, record that it is
+unknown rather than inferring it from the ticket-number prefix.
 
-## Processing status
+## User reasons
 
-Use these values for `ProcessingStatus`:
+Email content does not prove why a user chose “Request Other Services.” Do not
+present an inferred reason as confirmed user feedback.
 
-- `Success`
-- `Duplicate`
-- `Extraction Error`
-- `AI Error`
+If reason analysis is added later, keep separate fields for:
 
-Keep failed or duplicate records visible for troubleshooting rather than silently discarding them.
-
-## Classification and ticket identifiers
-
-`TicketNumber` is an identifier only. An `INC` or `RITM` prefix must not be treated as proof that the ticket is correctly classified. Classification analysis should compare `SubmittedType` with `AISuggestedType`, while preserving both values.
-
-A suggested mismatch can be flagged when:
-
-- `CatalogueItem` is `Other Services`;
-- `SubmittedType` is available;
-- `AISuggestedType` is not `Unclear`; and
-- `AISuggestedType` differs from `SubmittedType`.
-
-This is an AI-flagged potential misclassification, not a confirmed error. Report it as a suggestion until a human reviewer validates it.
-
-## Reason and user intent
-
-Ticket text does not establish why a user chose “Other Services.” Do not infer a user’s reason and present it as confirmed feedback.
-
-If the project later includes reason analysis, keep these separate fields:
-
-- `InferredReasonCategory` — a possible explanation inferred from the available description.
+- `InferredReasonCategory` — a possible explanation inferred from available text.
 - `ReasonEvidence` — `User confirmed`, `Inferred from description`, or `Unknown`.
 - `UserConfirmedReason` — a reason provided by the user after being asked.
 
-For the current automated workflow, AI reasoning explains its classification suggestion only. It does not claim to know the user’s reason for selecting a catalogue item.
+## Limitations
 
-## Data limitations
-
-Synthetic notifications may omit fields, updates, assignment history, or ticket closure information. The workflow can classify only the information it receives. Missing information should remain blank or be marked `Unclear`; it should not be invented.
-
-This project demonstrates a synthetic workflow. Its results do not represent real ServiceNow performance or real user behaviour.
+All records are synthetic. Email notifications may omit fields, closure events,
+assignment history, and user context. The workflow can classify only the content
+it receives. Its results demonstrate a process and do not represent actual
+ServiceNow performance or user behaviour.

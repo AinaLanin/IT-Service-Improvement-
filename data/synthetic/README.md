@@ -8,5 +8,3 @@ Planned files:
 
 - `tickets.csv` — synthetic ticket submissions and catalogue selections.
 - `review_results.csv` — suggested and confirmed classifications, review status, and reason categories.
-
-Do not store real ticket exports, Outlook notifications, employee information, or confidential data here.
